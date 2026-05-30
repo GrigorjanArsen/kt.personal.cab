@@ -1,34 +1,22 @@
-package com.example.laba5ktpg// замени на свой пакет
+package com.example.laba5ktpg
 
-import android.Manifest
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.widget.Button
-import android.widget.EditText
 import android.widget.ImageView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import com.google.android.material.textfield.TextInputEditText
 import java.io.File
 import java.io.FileOutputStream
-import java.io.IOException
-import java.util.regex.Pattern
-import android.provider.OpenableColumns
-import android.content.ContentResolver
 import java.io.InputStream
-
 
 class MainActivity : AppCompatActivity() {
 
@@ -85,6 +73,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openGallery() {
         val intent = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+        intent.type = "image/*"
         galleryLauncher.launch(intent)
     }
 
@@ -107,7 +96,7 @@ class MainActivity : AppCompatActivity() {
                 outputStream.flush()
             }
             currentAvatarPath = file.absolutePath
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             e.printStackTrace()
             currentAvatarPath = ""
         }
@@ -179,9 +168,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun validateFio(fio: String): String? {
         if (fio.isEmpty()) return "ФИО не может быть пустым"
+
         val words = fio.trim().split("\\s+".toRegex())
         if (words.size != 3) return "ФИО должно содержать ровно 3 слова"
+
         for (word in words) {
+            if (word.any { it.isDigit() }) {
+                return "ФИО не может содержать цифры"
+            }
             if (word.isEmpty() || !word[0].isUpperCase()) {
                 return "Каждое слово в ФИО должно начинаться с заглавной буквы"
             }
@@ -194,33 +188,115 @@ class MainActivity : AppCompatActivity() {
 
     private fun validateEmail(email: String): String? {
         if (email.isEmpty()) return "Email не может быть пустым"
-        val emailPattern = Pattern.compile(
-            "^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"
-        )
-        if (!emailPattern.matcher(email).matches()) {
-            return "Введите корректный email"
+
+        // Проверка на наличие @
+        val atIndex = email.indexOf('@')
+        if (atIndex == -1) return "Email должен содержать символ @"
+        if (atIndex == 0) return "Локальная часть не может быть пустой"
+        if (atIndex == email.length - 1) return "Домен не может быть пустым"
+
+        val localPart = email.substring(0, atIndex)
+        val domainPart = email.substring(atIndex + 1)
+
+        if (localPart.isEmpty()) return "Локальная часть не может быть пустой"
+        for (ch in localPart) {
+            if (!ch.isLetterOrDigit() && ch != '.' && ch != '_' && ch != '-') {
+                return "Локальная часть содержит недопустимые символы"
+            }
         }
+        if (localPart.startsWith('.') || localPart.endsWith('.')) {
+            return "Локальная часть не может начинаться или заканчиваться точкой"
+        }
+
+        if (domainPart.isEmpty()) return "Домен не может быть пустым"
+
+        val domainParts = domainPart.split('.')
+        if (domainParts.size < 2) return "Домен должен содержать хотя бы одну точку"
+
+        if (domainParts.size > 2) {
+            return "Домен не может содержать больше одной точки"
+        }
+
+        for (part in domainParts) {
+            if (part.isEmpty()) return "Домен не может содержать пустые части (две точки подряд)"
+            for (ch in part) {
+                if (!ch.isLetterOrDigit() && ch != '-') {
+                    return "Домен содержит недопустимые символы"
+                }
+            }
+            if (part.startsWith('-') || part.endsWith('-')) {
+                return "Часть домена не может начинаться или заканчиваться дефисом"
+            }
+        }
+
+        val tld = domainParts.last()
+        if (tld.length < 2 || tld.length > 6) {
+            return "Доменная зона должна быть длиной от 2 до 6 символов"
+        }
+        for (ch in tld) {
+            if (!ch.isLetter()) {
+                return "Доменная зона может содержать только буквы"
+            }
+        }
+
         return null
     }
 
     private fun validatePhone(phone: String): String? {
         if (phone.isEmpty()) return "Номер телефона не может быть пустым"
-        val digitsOnly = phone.replace(Regex("[^\\d+]"), "")
-        val regex = Regex("^(\\+7|8)\\d{10}$")
-        if (!regex.matches(digitsOnly)) {
-            return "Номер телефона должен быть российским (+7 или 8, затем 10 цифр)"
+
+        for (ch in phone) {
+            if (!ch.isDigit() && ch != '+' && ch != ' ' && ch != '-' && ch != '(' && ch != ')') {
+                return "Номер содержит недопустимые символы: $ch"
+            }
         }
+
+        var openBracket = 0
+        var closeBracket = 0
+        var lastChar = ' '
+        for (ch in phone) {
+            if (ch == '(') {
+                if (lastChar.isDigit()) return "Скобка '(' не может стоять после цифры"
+                if (openBracket > closeBracket) return "Нельзя использовать вложенные скобки"
+                openBracket++
+            }
+            if (ch == ')') {
+                if (!lastChar.isDigit() && lastChar != ')') return "После ')' должна быть цифра или пробел"
+                closeBracket++
+            }
+            lastChar = ch
+        }
+        if (openBracket != closeBracket) return "Непарные скобки в номере"
+        if (openBracket > 1) return "Можно использовать только одни скобки"
+        if (closeBracket > 1) return "Можно использовать только одни скобки"
+
+        val cleaned = phone
+            .replace(" ", "")
+            .replace("-", "")
+            .replace("(", "")
+            .replace(")", "")
+
+        if (!cleaned.startsWith("+7") && !cleaned.startsWith("8")) {
+            return "Номер должен начинаться с +7 или 8"
+        }
+
+        val digitsOnly = cleaned.filter { it.isDigit() }
+        if (digitsOnly.length != 11) {
+            return "Номер должен содержать 11 цифр"
+        }
+
         return null
     }
 
     private fun normalizePhone(phone: String): String {
-        var digits = phone.replace(Regex("[^\\d+]"), "")
-        if (digits.startsWith("8")) {
-            digits = "+7${digits.substring(1)}"
+        var cleaned = phone.replace(" ", "").replace("-", "").replace("(", "").replace(")", "")
+        if (cleaned.startsWith("8")) {
+            cleaned = "+7" + cleaned.substring(1)
         }
-        if (!digits.startsWith("+")) {
-            digits = "+$digits"
+        if (!cleaned.startsWith("+")) {
+            cleaned = "+$cleaned"
         }
-        return digits
+        val digitsOnly = cleaned.filter { it.isDigit() }
+        return "+${digitsOnly}"
     }
 }
